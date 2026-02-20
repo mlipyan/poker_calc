@@ -56,7 +56,7 @@ body { min-height: 100vh; background: var(--bg); color: var(--text); font-family
   font-weight: 700; color: var(--accent); background: none; border: none;
   cursor: pointer; font-family: 'Inter', sans-serif;
 }
-.btns { display: flex; gap: 10px; padding: 16px 16px 0; }
+.btns { display: flex; gap: 10px; padding: 12px 16px; }
 .btns button {
   flex: 1; padding: 14px; border-radius: 10px; font-family: 'Inter', sans-serif;
   font-size: 16px; font-weight: 700; cursor: pointer; border: none;
@@ -83,8 +83,10 @@ body { min-height: 100vh; background: var(--bg); color: var(--text); font-family
   align-items: center; justify-content: center; font-weight: 800; line-height: 1;
   font-family: 'Inter', sans-serif;
 }
-.pk-pv.filled { background: #fff; border: 3px solid var(--accent); box-shadow: 0 2px 10px rgba(59,130,246,0.2); }
-.pk-pv.empty { background: rgba(0,0,0,0.06); border: 2px dashed #c0c0c0; }
+.pk-pv.filled { background: #fff; border: 3px solid #d4d4d8; box-shadow: none; cursor: pointer; }
+.pk-pv.filled.active { border-color: var(--accent); box-shadow: 0 2px 10px rgba(59,130,246,0.2); }
+.pk-pv.empty { background: rgba(0,0,0,0.06); border: 2px dashed #c0c0c0; cursor: pointer; }
+.pk-pv.empty.active { border: 3px solid var(--accent); background: rgba(59,130,246,0.06); box-shadow: 0 2px 10px rgba(59,130,246,0.2); }
 .pk-pv .r { font-size: 17px; } .pk-pv .s { font-size: 18px; margin-top: -2px; }
 
 /* Card grid — 5 columns */
@@ -101,7 +103,7 @@ body { min-height: 100vh; background: var(--bg); color: var(--text); font-family
 .pk-card .r { font-size: clamp(18px, 5vw, 26px); }
 .pk-card .s { font-size: clamp(18px, 5vw, 26px); margin-top: -3px; }
 .pk-card:active { transform: scale(0.93); }
-.pk-card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: #f0f6ff; }
+.pk-card.sel { border-color: #888; box-shadow: 0 0 0 2px #888; background: #e8e8ec; }
 .pk-card.dis { opacity: 0.18; cursor: default; border-color: #e8e8e8; }
 .pk-card.dis:active { transform: none; }
 
@@ -113,7 +115,7 @@ body { min-height: 100vh; background: var(--bg); color: var(--text); font-family
   font-size: 26px; cursor: pointer; transition: all 0.1s;
 }
 .suit-tab:active { transform: scale(0.93); }
-.suit-tab.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: #f0f6ff; }
+.suit-tab.on { border-color: #555; box-shadow: 0 0 0 2px #555; background: #e8e8ec; }
 
 /* Footer */
 .pk-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
@@ -237,7 +239,7 @@ function simulate(players,board,iter){
 }
 
 // === STATE ===
-var S={players:[{cards:[]},{cards:[]}],board:[],picker:null,pickerSuit:"s",stats:null};
+var S={players:[{cards:[]},{cards:[]}],board:[],picker:null,pickerSuit:"s",pickerSlot:0,stats:null};
 
 function allSel(){var o={};for(var i=0;i<S.board.length;i++)o[S.board[i]]=1;for(var p=0;p<S.players.length;p++)for(var i=0;i<S.players[p].cards.length;i++)o[S.players[p].cards[i]]=1;return o}
 
@@ -249,18 +251,55 @@ function pickerCards(){
 }
 
 // === ACTIONS ===
-window.openPicker=function(type,idx){S.picker={type:type,idx:idx||0};S.pickerSuit="s";render()};
+window.openPicker=function(type,idx,slot){
+  S.picker={type:type,idx:idx||0};
+  S.pickerSuit="s";
+  // Default slot: specified, or first empty, or 0
+  if(typeof slot==='number') S.pickerSlot=slot;
+  else {
+    var cards=type==="board"?S.board:S.players[idx||0].cards;
+    var mx=type==="board"?5:2;
+    S.pickerSlot=cards.length<mx?cards.length:0;
+  }
+  render();
+};
 window.closePicker=function(){S.picker=null;render()};
 window.setSuit=function(s){S.pickerSuit=s;updatePicker()};
+window.setPickerSlot=function(i){S.pickerSlot=i;updatePicker()};
 window.pickCard=function(c){
   var sel=allSel();
+  var slot=S.pickerSlot;
   if(S.picker.type==="board"){
-    var i=S.board.indexOf(c);if(i>=0)S.board.splice(i,1);
-    else if(!sel[c]&&S.board.length<5)S.board.push(c);else return;
+    // If clicking a card already in this slot, remove it
+    if(S.board[slot]===c){S.board.splice(slot,1);updatePicker();return;}
+    // If card used elsewhere, ignore
+    if(sel[c]&&S.board.indexOf(c)<0)return;
+    // Remove card from board if it's in another slot
+    var old=S.board.indexOf(c);if(old>=0)S.board.splice(old,1);
+    // Place card in slot (pad with undefined if needed)
+    while(S.board.length<slot)S.board.push(undefined);
+    if(slot<S.board.length)S.board[slot]=c;else S.board.push(c);
+    // Clean trailing undefineds
+    while(S.board.length>0&&!S.board[S.board.length-1])S.board.pop();
+    // Advance to next empty slot
+    var mx=5;
+    for(var n=slot+1;n<mx;n++){if(!S.board[n]){S.pickerSlot=n;break;}}
   } else {
     var p=S.players[S.picker.idx];
-    var i=p.cards.indexOf(c);if(i>=0)p.cards.splice(i,1);
-    else if(!sel[c]&&p.cards.length<2)p.cards.push(c);else return;
+    // If clicking same card, remove it
+    if(p.cards[slot]===c){p.cards.splice(slot,1);updatePicker();return;}
+    // If card used elsewhere, ignore
+    if(sel[c]&&p.cards.indexOf(c)<0)return;
+    // Remove from this player if in other slot
+    var old=p.cards.indexOf(c);if(old>=0)p.cards.splice(old,1);
+    // Place card in slot
+    while(p.cards.length<=slot)p.cards.push(undefined);
+    p.cards[slot]=c;
+    // Clean trailing undefineds
+    while(p.cards.length>0&&!p.cards[p.cards.length-1])p.cards.pop();
+    // Advance to next empty slot
+    var mx=2;
+    for(var n=slot+1;n<mx;n++){if(!p.cards[n]){S.pickerSlot=n;break;}}
   }
   updatePicker();
 };
@@ -268,6 +307,7 @@ window.clearPicker=function(){
   if(!S.picker)return;
   if(S.picker.type==="board")S.board=[];
   else S.players[S.picker.idx].cards=[];
+  S.pickerSlot=0;
   updatePicker();
 };
 window.addPlayer=function(){if(S.players.length<6){S.players.push({cards:[]});render()}};
@@ -293,8 +333,9 @@ function pickerInnerHTML(){
   // Preview
   h+='<div class="pk-preview">';
   for(var i=0;i<mx;i++){
-    if(tgtCards[i]) h+='<div class="pk-pv filled">'+cardFaceHTML(tgtCards[i])+'</div>';
-    else h+='<div class="pk-pv empty"></div>';
+    var isActive=i===S.pickerSlot;
+    if(tgtCards[i]) h+='<div class="pk-pv filled'+(isActive?' active':'')+'" onclick="setPickerSlot('+i+')">'+cardFaceHTML(tgtCards[i])+'</div>';
+    else h+='<div class="pk-pv empty'+(isActive?' active':'')+'" onclick="setPickerSlot('+i+')"></div>';
   }
   h+='</div>';
   // Card grid
@@ -339,11 +380,17 @@ function render(){
   var canStats=S.players[0].cards.length===2;
   var h='';
 
+  // === BUTTONS (top) ===
+  h+='<div class="btns">';
+  h+='<button class="btn-reset" onclick="resetAll()">Reset</button>';
+  h+='<button class="btn-stats" onclick="showStats()"'+(canStats?'':' disabled')+'>Stats</button>';
+  h+='</div>';
+
   // === TABLE ===
   h+='<div class="table-wrap"><div class="table">';
   for(var i=0;i<5;i++){
-    if(S.board[i]) h+='<div class="slot filled" onclick="openPicker(\'board\')">'+cardFaceHTML(S.board[i])+'</div>';
-    else h+='<div class="slot" onclick="openPicker(\'board\')"><span style="font-size:18px;color:rgba(255,255,255,0.2)">\u2660</span></div>';
+    if(S.board[i]) h+='<div class="slot filled" onclick="openPicker(\'board\',0,'+i+')">'+cardFaceHTML(S.board[i])+'</div>';
+    else h+='<div class="slot" onclick="openPicker(\'board\',0,'+i+')"><span style="font-size:18px;color:rgba(255,255,255,0.2)">\u2660</span></div>';
   }
   h+='</div></div>';
 
@@ -356,20 +403,14 @@ function render(){
     h+='<div class="label '+(pi===0?'you':'opp')+'">'+PLAB[pi]+'</div>';
     h+='<div class="cards">';
     for(var ci=0;ci<2;ci++){
-      if(p.cards[ci]) h+='<div class="card filled">'+cardFaceHTML(p.cards[ci])+'</div>';
-      else h+='<div class="card empty">?</div>';
+      if(p.cards[ci]) h+='<div class="card filled" onclick="event.stopPropagation();openPicker(\'player\','+pi+','+ci+')">'+cardFaceHTML(p.cards[ci])+'</div>';
+      else h+='<div class="card empty" onclick="event.stopPropagation();openPicker(\'player\','+pi+','+ci+')">?</div>';
     }
     h+='</div><div class="spacer"></div>';
     if(pi>1) h+='<button class="xbtn" onclick="event.stopPropagation();removePlayer('+pi+')">&#10005;</button>';
     h+='</div>';
   })(pi)}
   if(S.players.length<6){h+='<div class="sep"></div>';h+='<button class="add-btn" onclick="addPlayer()">+ Add Player</button>'}
-  h+='</div>';
-
-  // === BUTTONS ===
-  h+='<div class="btns">';
-  h+='<button class="btn-reset" onclick="resetAll()">Reset</button>';
-  h+='<button class="btn-stats" onclick="showStats()"'+(canStats?'':' disabled')+'>Stats</button>';
   h+='</div>';
 
   // === PICKER MODAL ===
