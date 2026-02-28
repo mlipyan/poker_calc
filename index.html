@@ -131,7 +131,7 @@ body { min-height: 100vh; background: var(--bg); color: var(--text); font-family
 }
 .stats-sheet {
   background: #fff; color: #1a1a1a; border-radius: 20px; width: calc(100% - 40px);
-  max-width: 400px; padding: 28px 24px 20px; animation: popIn 0.2s ease;
+  max-width: 400px; max-height: 85vh; overflow-y: auto; padding: 28px 24px 20px; animation: popIn 0.2s ease;
 }
 .stats-title { font-size: 22px; font-weight: 800; text-align: center; margin-bottom: 20px; }
 .stats-row { display: flex; justify-content: space-around; margin-bottom: 6px; }
@@ -152,6 +152,58 @@ body { min-height: 100vh; background: var(--bg); color: var(--text); font-family
   display: block; width: 100%; text-align: right; padding-top: 16px;
   font-size: 16px; font-weight: 700; color: var(--accent); background: none; border: none; cursor: pointer;
 }
+/* Per-player equity disclosure */
+.pp-toggle {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  margin: 16px 0 4px; padding: 8px; cursor: pointer; user-select: none;
+  font-size: 13px; font-weight: 600; color: var(--accent); border-radius: 8px;
+}
+.pp-toggle:active { background: rgba(59,130,246,0.06); }
+.pp-toggle .arrow { font-size: 10px; transition: transform 0.2s; }
+.pp-toggle .arrow.open { transform: rotate(180deg); }
+.pp-breakdown { overflow: hidden; }
+.pp-row { display: flex; align-items: center; padding: 6px 0; gap: 10px; }
+.pp-row .pp-label { font-size: 13px; font-weight: 700; min-width: 70px; }
+.pp-row .pp-label.you { color: var(--green); }
+.pp-row .pp-label.opp { color: #666; }
+.pp-row .pp-bar-wrap { flex: 1; height: 22px; background: #f0f0f0; border-radius: 6px; overflow: hidden; position: relative; }
+.pp-row .pp-bar { height: 100%; border-radius: 6px; min-width: 2px; transition: width 0.3s; }
+.pp-row .pp-bar.you { background: var(--green); }
+.pp-row .pp-bar.opp { background: #94a3b8; }
+.pp-row .pp-pct { font-size: 13px; font-weight: 700; min-width: 52px; text-align: right; }
+
+/* Outs section */
+.outs-section { margin-top: 20px; padding-top: 16px; border-top: 2px solid #eee; }
+.outs-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.outs-header .outs-title { font-size: 15px; font-weight: 700; color: #444; }
+.outs-header .outs-count { font-size: 28px; font-weight: 900; color: var(--green); line-height: 1; }
+.outs-header .outs-count span { font-size: 14px; font-weight: 600; color: #888; }
+.outs-cards { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.outs-cards .out-card {
+  width: 36px; height: 48px; border-radius: 5px; background: #f5f5f5; border: 1.5px solid #ddd;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-family: 'Inter', sans-serif; font-weight: 800; line-height: 1;
+}
+.outs-cards .out-card .r { font-size: 13px; }
+.outs-cards .out-card .s { font-size: 13px; margin-top: -2px; }
+.outs-rule { font-size: 12px; color: #999; margin-top: 8px; }
+/* Pot odds section */
+.potodds-section { margin-top: 20px; padding-top: 16px; border-top: 2px solid #eee; }
+.potodds-title { font-size: 15px; font-weight: 700; color: #444; margin-bottom: 12px; }
+.potodds-inputs { display: flex; gap: 10px; margin-bottom: 12px; }
+.potodds-inputs label { flex: 1; display: flex; flex-direction: column; font-size: 12px; font-weight: 600; color: #888; }
+.potodds-inputs input {
+  margin-top: 4px; padding: 10px; border-radius: 8px; border: 1.5px solid #ddd;
+  font-size: 16px; font-weight: 700; font-family: 'Inter', sans-serif;
+  background: #f8f8f8; color: #1a1a1a; width: 100%;
+}
+.potodds-inputs input:focus { outline: none; border-color: var(--accent); }
+.potodds-result { border-radius: 10px; padding: 12px 14px; font-size: 14px; font-weight: 600; }
+.potodds-result.pos { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+.potodds-result.neg { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+.potodds-result.neutral { background: #f8f8f8; color: #666; border: 1px solid #e5e5e5; }
+.potodds-result .verdict { font-size: 16px; font-weight: 800; }
+.potodds-result .detail { font-size: 12px; font-weight: 500; margin-top: 4px; opacity: 0.8; }
 </style>
 </head>
 <body>
@@ -318,6 +370,151 @@ window.showStats=function(){
   S.stats=simulate(S.players,S.board,100000);render();
 };
 window.closeStats=function(){S.stats=null;render()};
+window.togglePerPlayer=function(){
+  var el=document.getElementById('pp-breakdown');
+  var arrow=document.getElementById('pp-arrow');
+  if(!el)return;
+  if(el.style.display==='none'){el.style.display='block';arrow.className='arrow open';}
+  else{el.style.display='none';arrow.className='arrow';}
+};
+
+// === OUTS CALCULATION ===
+// An "out" is a card that, if dealt next, would make your hand the best
+function calcOuts(players, board){
+  if(board.length<3 || board.length>=5) return null; // only on flop or turn
+  var used={};
+  for(var i=0;i<board.length;i++) used[board[i]]=1;
+  for(var p=0;p<players.length;p++) for(var i=0;i<players[p].cards.length;i++) used[players[p].cards[i]]=1;
+  if(players[0].cards.length<2) return null;
+
+  // Build numeric hand for hero and known opponents
+  var bCards=[];for(var i=0;i<board.length;i++) bCards.push(_toN(board[i]));
+  var heroN=[_toN(players[0].cards[0]),_toN(players[0].cards[1])];
+  var oppN=[];
+  for(var p=1;p<players.length;p++){
+    if(players[p].cards.length===2) oppN.push([_toN(players[p].cards[0]),_toN(players[p].cards[1])]);
+  }
+
+  // Build remaining deck
+  var deck=[];
+  for(var i=0;i<52;i++){
+    // Convert numeric to string to check used
+    var r="23456789TJQKA"[i%13], s="shdc"[i/13|0];
+    if(!used[r+s]) deck.push(i);
+  }
+
+  var hand=new Uint8Array(7);
+  var outs=[];
+
+  for(var di=0;di<deck.length;di++){
+    var testCard=deck[di];
+    // Build board + test card
+    var tb=bCards.concat([testCard]);
+
+    // Evaluate hero
+    for(var i=0;i<tb.length;i++) hand[i]=tb[i];
+    hand[tb.length]=heroN[0]; hand[tb.length+1]=heroN[1];
+    // Pad to 7 if on flop (board=3, +1 test = 4 board cards, +2 hero = 6)
+    // On turn (board=4, +1 test = 5 board cards, +2 hero = 7) — perfect
+    // On flop we only have 6 cards, need to test if adding this card helps
+    var nCards=tb.length+2;
+    var heroV;
+    if(nCards===7){
+      heroV=_best7(hand);
+    } else {
+      // 6 cards: evaluate all C(6,5)=6 combos
+      heroV=0;
+      for(var a=0;a<6;a++)for(var b=a+1;b<6;b++)for(var c=b+1;c<6;c++)for(var d=c+1;d<6;d++)for(var e=d+1;e<6;e++){
+        var v=_eval5(hand[a],hand[b],hand[c],hand[d],hand[e]);
+        if(v>heroV) heroV=v;
+      }
+    }
+
+    // Check if hero beats all known opponents
+    var heroBest=true;
+    for(var oi=0;oi<oppN.length;oi++){
+      for(var i=0;i<tb.length;i++) hand[i]=tb[i];
+      hand[tb.length]=oppN[oi][0]; hand[tb.length+1]=oppN[oi][1];
+      var oppV;
+      if(nCards===7){
+        oppV=_best7(hand);
+      } else {
+        oppV=0;
+        for(var a=0;a<6;a++)for(var b=a+1;b<6;b++)for(var c=b+1;c<6;c++)for(var d=c+1;d<6;d++)for(var e=d+1;e<6;e++){
+          var v=_eval5(hand[a],hand[b],hand[c],hand[d],hand[e]);
+          if(v>oppV) oppV=v;
+        }
+      }
+      if(oppV>=heroV){heroBest=false;break;}
+    }
+
+    // Also need to check: was hero already winning without this card?
+    // An "out" should be a card that IMPROVES hero to winning (wasn't already winning)
+    if(heroBest){
+      // Check if hero was already ahead on current board
+      var heroNow=0;
+      for(var i=0;i<bCards.length;i++) hand[i]=bCards[i];
+      hand[bCards.length]=heroN[0]; hand[bCards.length+1]=heroN[1];
+      var nNow=bCards.length+2;
+      if(nNow===7){heroNow=_best7(hand)}
+      else if(nNow===6){
+        for(var a=0;a<6;a++)for(var b=a+1;b<6;b++)for(var c=b+1;c<6;c++)for(var d=c+1;d<6;d++)for(var e=d+1;e<6;e++){
+          var v=_eval5(hand[a],hand[b],hand[c],hand[d],hand[e]);if(v>heroNow)heroNow=v;
+        }
+      } else {
+        // 5 cards on flop: evaluate all C(5,5)=1
+        heroNow=_eval5(hand[0],hand[1],hand[2],hand[3],hand[4]);
+      }
+
+      var wasAlreadyAhead=true;
+      for(var oi=0;oi<oppN.length;oi++){
+        for(var i=0;i<bCards.length;i++) hand[i]=bCards[i];
+        hand[bCards.length]=oppN[oi][0]; hand[bCards.length+1]=oppN[oi][1];
+        var oppNow=0;
+        if(nNow===7){oppNow=_best7(hand)}
+        else if(nNow===6){
+          for(var a=0;a<6;a++)for(var b=a+1;b<6;b++)for(var c=b+1;c<6;c++)for(var d=c+1;d<6;d++)for(var e=d+1;e<6;e++){
+            var v=_eval5(hand[a],hand[b],hand[c],hand[d],hand[e]);if(v>oppNow)oppNow=v;
+          }
+        } else {
+          oppNow=_eval5(hand[0],hand[1],hand[2],hand[3],hand[4]);
+        }
+        if(oppNow>=heroNow){wasAlreadyAhead=false;break;}
+      }
+
+      if(!wasAlreadyAhead){
+        // This card is a true out — converts a losing/tying hand to a winner
+        var r="23456789TJQKA"[testCard%13],s="shdc"[testCard/13|0];
+        outs.push(r+s);
+      }
+    }
+  }
+  return outs;
+}
+
+// Pot odds calculator
+window.updatePotOdds=function(){
+  if(!S.stats) return;
+  var potEl=document.getElementById('pot-input');
+  var betEl=document.getElementById('bet-input');
+  var resEl=document.getElementById('potodds-result');
+  if(!potEl||!betEl||!resEl) return;
+  var pot=parseFloat(potEl.value)||0;
+  var bet=parseFloat(betEl.value)||0;
+  if(pot<=0||bet<=0){resEl.className='potodds-result neutral';resEl.innerHTML='<div class="detail">Enter pot size and bet to calculate</div>';return;}
+  var callAmt=bet;
+  var totalPot=pot+bet+callAmt;
+  var potOdds=callAmt/totalPot*100;
+  var equity=S.stats.results[0].w/S.stats.total*100;
+  var ev=equity/100*totalPot-callAmt;
+  if(equity>potOdds){
+    resEl.className='potodds-result pos';
+    resEl.innerHTML='<div class="verdict">✓ Call — you have the odds</div><div class="detail">You need '+potOdds.toFixed(1)+'% equity to call. You have '+equity.toFixed(1)+'%. EV: +'+ev.toFixed(2)+'</div>';
+  } else {
+    resEl.className='potodds-result neg';
+    resEl.innerHTML='<div class="verdict">✗ Fold — not enough equity</div><div class="detail">You need '+potOdds.toFixed(1)+'% equity to call. You have '+equity.toFixed(1)+'%. EV: '+ev.toFixed(2)+'</div>';
+  }
+};
 
 // === RENDER HELPERS ===
 function cardFaceHTML(card){
@@ -450,6 +647,26 @@ function render(){
     h+='<div class="stats-col"><div class="med">'+othTP.toFixed(2)+'<span style="font-size:13px">%</span></div></div>';
     h+='</div>';
 
+    // === PER-PLAYER EQUITY (collapsible) ===
+    if(S.players.length>2){
+      h+='<div class="pp-toggle" onclick="togglePerPlayer()"><span id="pp-arrow" class="arrow">▼</span> Per-player breakdown</div>';
+      h+='<div id="pp-breakdown" class="pp-breakdown" style="display:none">';
+      // Find max win% for bar scaling
+      var maxWP=0;
+      for(var pi=0;pi<S.players.length;pi++){var wp=R.results[pi].w/T*100;if(wp>maxWP)maxWP=wp;}
+      for(var pi=0;pi<S.players.length;pi++){
+        var pr=R.results[pi];
+        var wp=(pr.w/T*100),tp=(pr.t/T*100);
+        var barW=maxWP>0?(wp/maxWP*100):0;
+        h+='<div class="pp-row">';
+        h+='<div class="pp-label '+(pi===0?'you':'opp')+'">'+PLAB[pi]+'</div>';
+        h+='<div class="pp-bar-wrap"><div class="pp-bar '+(pi===0?'you':'opp')+'" style="width:'+barW+'%"></div></div>';
+        h+='<div class="pp-pct">'+wp.toFixed(1)+'%</div>';
+        h+='</div>';
+      }
+      h+='</div>';
+    }
+
     h+='<table class="rank-table"><tr><th>Rank</th><th class="you">You</th><th class="opp">Others</th></tr>';
     for(var hi=9;hi>=0;hi--){
       var yp=you.hc[hi]/T*100,op=oHC[hi]/T*100;
@@ -457,6 +674,42 @@ function render(){
       h+='<tr><td>'+HN[hi]+'</td><td>'+yp.toFixed(2)+'%</td><td>'+op.toFixed(2)+'%</td></tr>';
     }
     h+='</table>';
+
+    // === OUTS SECTION (only when opponents' cards are known) ===
+    var hasKnownOpp=false;
+    for(var pi=1;pi<S.players.length;pi++) if(S.players[pi].cards.length===2) hasKnownOpp=true;
+    var outsCards=hasKnownOpp?calcOuts(S.players, S.board):null;
+    if(outsCards && outsCards.length>0){
+      var street=S.board.length<4?'flop':'turn';
+      var mult=S.board.length<4?4:2;
+      var approx=outsCards.length*mult;
+      h+='<div class="outs-section">';
+      h+='<div class="outs-header"><div class="outs-title">Your Outs</div><div class="outs-count">'+outsCards.length+' <span>out'+(outsCards.length!==1?'s':'')+'</span></div></div>';
+      h+='<div class="outs-cards">';
+      for(var oi=0;oi<outsCards.length;oi++){
+        var oc=outsCards[oi];
+        h+='<div class="out-card"><span class="r" style="color:'+SCOL[csu(oc)]+'">'+RDISP[cr(oc)]+'</span><span class="s" style="color:'+SCOL[csu(oc)]+'">'+SYM[csu(oc)]+'</span></div>';
+      }
+      h+='</div>';
+      h+='<div class="outs-rule">Rule of '+(mult===4?'4':'2')+': '+outsCards.length+' × '+mult+' ≈ '+approx+'% (on the '+street+')</div>';
+      h+='</div>';
+    } else if(outsCards && outsCards.length===0 && S.board.length>=3 && youWP>50){
+      h+='<div class="outs-section">';
+      h+='<div class="outs-header"><div class="outs-title">Your Outs</div><div class="outs-count" style="color:var(--accent)">Ahead</div></div>';
+      h+='<div class="outs-rule">You\'re in the lead — no improvement needed</div>';
+      h+='</div>';
+    }
+
+    // === POT ODDS SECTION ===
+    h+='<div class="potodds-section">';
+    h+='<div class="potodds-title">Pot Odds Calculator</div>';
+    h+='<div class="potodds-inputs">';
+    h+='<label>Pot size<input id="pot-input" type="number" inputmode="decimal" placeholder="0" oninput="updatePotOdds()"></label>';
+    h+='<label>Bet to call<input id="bet-input" type="number" inputmode="decimal" placeholder="0" oninput="updatePotOdds()"></label>';
+    h+='</div>';
+    h+='<div id="potodds-result" class="potodds-result neutral"><div class="detail">Enter pot size and bet to calculate</div></div>';
+    h+='</div>';
+
     h+='<button class="close-btn" onclick="closeStats()">Close</button>';
     h+='</div></div>';
   }
