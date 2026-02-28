@@ -698,6 +698,11 @@ function render(){
       h+='<div class="outs-header"><div class="outs-title">Your Outs</div><div class="outs-count" style="color:var(--accent)">Ahead</div></div>';
       h+='<div class="outs-rule">You\'re in the lead — no improvement needed</div>';
       h+='</div>';
+    } else if(outsCards && outsCards.length===0 && S.board.length>=3){
+      h+='<div class="outs-section">';
+      h+='<div class="outs-header"><div class="outs-title">Your Outs</div><div class="outs-count" style="color:var(--red)">0 <span>outs</span></div></div>';
+      h+='<div class="outs-rule">Drawing dead — no single card gives you the lead</div>';
+      h+='</div>';
     }
 
     // === POT ODDS SECTION ===
