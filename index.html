@@ -678,7 +678,11 @@ function render(){
     // === OUTS SECTION (only when opponents' cards are known) ===
     var hasKnownOpp=false;
     for(var pi=1;pi<S.players.length;pi++) if(S.players[pi].cards.length===2) hasKnownOpp=true;
-    var outsCards=hasKnownOpp?calcOuts(S.players, S.board):null;
+    var outsCards=null;
+    if(hasKnownOpp && S.board.length>=3 && S.board.length<5){
+      try{ outsCards=calcOuts(S.players, S.board); }catch(e){ outsCards=[]; }
+      if(!outsCards) outsCards=[];
+    }
     if(outsCards && outsCards.length>0){
       var street=S.board.length<4?'flop':'turn';
       var mult=S.board.length<4?4:2;
